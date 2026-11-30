@@ -115,11 +115,17 @@ class PyMMCoreMicroscope(AbstractMicroscope):
     # scope, by label, e.g. ``["Stage Map"]``. None adds all of them, ``[]``
     # none. Without the pertzlab build there are no such buttons either way.
     NAPARI_WIDGETS: list[str] | None = None
-    # True hides the hardware autofocus settings of the faro-napari MDA
-    # widget ("Use Hardware Autofocus on" axes and the per-position AF
-    # offset) and keeps them off. For scopes that keep continuous focus on
-    # for the whole run instead (e.g. the Olympus ZDC).
-    HIDE_AUTOFOCUS: bool = False
+    # Defaults of the faro-napari MDA widget. Either one not None puts the
+    # hardware autofocus settings ("Use Hardware Autofocus on" axes, the
+    # per-position AF offset) and "Include Z" behind an "Expert settings"
+    # check box. Unticked, they are hidden and held at these defaults; the
+    # per-position AF offset stays off. NAPARI_AF_AXES are the axes ticked
+    # for autofocus, from "p", "t", "g" (None counts as none):
+    # ("p",) for a PFS that autofocuses at each position, () for continuous
+    # focus kept on for the whole run (e.g. the Olympus ZDC).
+    # NAPARI_INCLUDE_Z ticks "Include Z" (None counts as True).
+    NAPARI_AF_AXES: tuple[str, ...] | None = None
+    NAPARI_INCLUDE_Z: bool | None = None
     # Text of the "Include Z" check box of the MDA position list, e.g.
     # "Include Z (uncheck if AF is on)". None keeps the default text.
     NAPARI_INCLUDE_Z_TEXT: str | None = None

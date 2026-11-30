@@ -372,7 +372,8 @@ _MDA_SCRIPT = textwrap.dedent(
     base = DOCK_WIDGETS["MDA"][0]
 
     class Scope:
-        HIDE_AUTOFOCUS = True
+        NAPARI_AF_AXES = ("p",)
+        NAPARI_INCLUDE_Z = False
         NAPARI_INCLUDE_Z_TEXT = "Include Z (uncheck if AF is on)"
 
     # A second call (a re-run notebook cell) must not wrap the wrapper.
@@ -384,32 +385,66 @@ _MDA_SCRIPT = textwrap.dedent(
     w.show()
     app.processEvents()
     pos = w.stage_positions
+    expert = w.expert_settings
     assert pos.include_z.text() == Scope.NAPARI_INCLUDE_Z_TEXT
+    assert expert.isVisible() and not expert.isChecked()
     assert not w.af_axis.isVisible()
     assert not pos.af_per_position.isVisible()
+    assert not pos.include_z.isVisible()
+    assert w.af_axis.value() == ("p",)
+    assert not pos.include_z.isChecked()
 
-    w.af_axis.use_af_p.setChecked(True)
+    # Expert settings off: the defaults are held.
+    w.af_axis.use_af_t.setChecked(True)
+    w.af_axis.use_af_p.setChecked(False)
     pos.af_per_position.setChecked(True)
-    assert w.af_axis.value() == ()
+    pos.include_z.setChecked(True)
+    assert w.af_axis.value() == ("p",)
     assert not pos.af_per_position.isChecked()
+    assert not pos.include_z.isChecked()
 
-    af = useq.AxesBasedAF(
-        autofocus_device_name="Autofocus", autofocus_motor_offset=1, axes=("t", "p")
-    )
     seq = useq.MDASequence(
         stage_positions=[(0, 0, 0)],
         time_plan={"interval": 1, "loops": 2},
-        autofocus_plan=af,
+        autofocus_plan=useq.AxesBasedAF(
+            autofocus_device_name="Autofocus",
+            autofocus_motor_offset=1,
+            axes=("t",),
+        ),
     )
     w.setValue(seq)
     app.processEvents()
-    assert w.value().autofocus_plan is None
+    val = w.value()
+    assert val.autofocus_plan.axes == ("p",)
+    assert val.stage_positions[0].z is None
 
-    # Leaving the HCS mode shows the per-position box again upstream.
+    # Expert settings on: shown and free to change.
+    expert.setChecked(True)
+    app.processEvents()
+    assert w.af_axis.isVisible()
+    assert pos.af_per_position.isVisible() and pos.include_z.isVisible()
+    w.af_axis.use_af_t.setChecked(True)
+    pos.include_z.setChecked(True)
+    assert w.af_axis.value() == ("p", "t")
+    assert pos.include_z.isChecked()
+
+    # HCS mode hides the position check boxes; leaving it shows them again.
+    pos._set_position_table_editable(False)
+    assert not pos.include_z.isVisible()
+    pos._set_position_table_editable(True)
+    app.processEvents()
+    assert pos.include_z.isVisible()
+
+    # Off again: back to the defaults, hidden also after leaving HCS mode.
+    expert.setChecked(False)
+    app.processEvents()
+    assert w.af_axis.value() == ("p",)
+    assert not pos.include_z.isChecked()
     pos._set_position_table_editable(False)
     pos._set_position_table_editable(True)
     app.processEvents()
     assert not pos.af_per_position.isVisible()
+    assert not pos.include_z.isVisible()
 
     class Plain:
         pass
@@ -421,7 +456,7 @@ _MDA_SCRIPT = textwrap.dedent(
 )
 
 
-def test_mda_widget_hides_autofocus():
+def test_mda_widget_expert_settings():
     pytest.importorskip("napari_micromanager")
     from pymmcore_plus import find_micromanager
 
