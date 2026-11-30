@@ -471,3 +471,52 @@ def test_mda_widget_expert_settings():
         timeout=120,
     )
     assert result.returncode == 0 and "OK" in result.stdout, result.stderr
+
+
+_CONFIG_BAR_SCRIPT = textwrap.dedent(
+    """
+    from unittest.mock import MagicMock
+
+    from pymmcore_plus import CMMCorePlus
+    from qtpy.QtWidgets import QApplication
+
+    app = QApplication([])
+    core = CMMCorePlus()
+    core.loadSystemConfiguration()
+
+    from napari_micromanager._gui_objects._toolbar import (
+        ConfigToolBar,
+        MicroManagerToolbar,
+    )
+
+    from faro.napari_launcher import _remove_config_toolbar
+
+    win = MicroManagerToolbar(MagicMock(), mmcore=core)
+    assert win.findChildren(ConfigToolBar)
+    n = len(win._rebuildable_toolbars)
+    _remove_config_toolbar(win)
+    app.processEvents()
+    assert not [b for b in win.findChildren(ConfigToolBar) if b.parent() is win]
+    assert not any(isinstance(b, ConfigToolBar) for b in win._rebuildable_toolbars)
+    assert len(win._rebuildable_toolbars) == n - 1
+    win._rebuild_toolbars(core)
+    print("OK")
+    """
+)
+
+
+def test_config_toolbar_is_removed():
+    pytest.importorskip("napari_micromanager")
+    from pymmcore_plus import find_micromanager
+
+    if not find_micromanager():
+        pytest.skip("Micro-Manager (demo config) is not installed")
+    result = subprocess.run(
+        [sys.executable, "-c", _CONFIG_BAR_SCRIPT],
+        cwd=REPO,
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0 and "OK" in result.stdout, result.stderr

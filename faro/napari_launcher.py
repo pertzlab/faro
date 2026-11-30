@@ -836,6 +836,21 @@ def _set_faro_icon(viewer) -> None:
     viewer.window._qt_window.setWindowIcon(icon)
 
 
+def _remove_config_toolbar(win) -> None:
+    """Remove the "Configuration" toolbar (load a Micro-Manager config).
+
+    The scope class loads its config; loading another one from the window
+    would leave faro's microscope out of step with the core.
+    """
+    from napari_micromanager._gui_objects._toolbar import ConfigToolBar
+
+    for bar in win.findChildren(ConfigToolBar):
+        win.removeToolBar(bar)
+        if bar in getattr(win, "_rebuildable_toolbars", []):
+            win._rebuildable_toolbars.remove(bar)
+        bar.deleteLater()
+
+
 def open_napari(mic, viewer=None):
     """Open napari-micromanager on the core of ``mic``, set up as in ``faro-napari``.
 
@@ -856,7 +871,8 @@ def open_napari(mic, viewer=None):
       pymmcore-widgets);
     - runs the widgets' core-event slots on the GUI thread (psygnal backend);
     - lets ``getImage()`` be read more than once per ``snapImage()``;
-    - makes the close button of the plugin's docks hide them.
+    - makes the close button of the plugin's docks hide them;
+    - removes the "Configuration" toolbar (the scope loads its config).
 
     ``viewer`` is the napari viewer to dock into; a new one when None. Call
     it on the main thread. In Jupyter, napari enables the Qt event loop
@@ -893,6 +909,7 @@ def open_napari(mic, viewer=None):
     if viewer is None:
         viewer = napari.Viewer()
     win = MainWindow(viewer, mmcore=mic.mmc)
+    _remove_config_toolbar(win)
     _hide_docks_on_close(win)
     if routed:
         _deliver_mda_handler_on_main_thread(win)
