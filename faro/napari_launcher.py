@@ -553,7 +553,7 @@ def _property_toggle(mmcore, device, prop, on_value, off_value, label):
 
 
 def _illumination_dock_factory(mic):
-    """Return the "Illumination Control" widget class for ``mic``, or None.
+    """Return the "Setup Control" widget class for ``mic``, or None.
 
     The widget shows ``mic.NAPARI_CONTROLS`` top to bottom. None when the
     scope does not set it. The class is called as
@@ -628,70 +628,142 @@ def _illumination_dock_factory(mic):
     return ControlsWidget
 
 
-def _replace_illumination_widget(mic) -> None:
-    """Fill the "Illumination Control" dock from ``mic.NAPARI_CONTROLS``.
+# napari-micromanager's "Illumination Control" dock, renamed in faro-napari:
+# with NAPARI_CONTROLS it holds more than the light sources.
+_SETUP_DOCK = "Setup Control"
 
-    napari-micromanager's widget shows every Intensity/Power/Level property
-    of the config. A scope with ``NAPARI_CONTROLS`` gets exactly the rows it
-    lists (see ``PyMMCoreMicroscope``). Like ``_add_pertzlab_widgets``, this
-    must run before ``MainWindow`` is created.
+
+def _replace_illumination_widget(mic) -> None:
+    """Rename the "Illumination Control" dock, fill it from ``mic.NAPARI_CONTROLS``.
+
+    The dock key is the toolbar button's hint and the dock's title, so both
+    read ``_SETUP_DOCK``. napari-micromanager's widget shows every
+    Intensity/Power/Level property of the config. A scope with
+    ``NAPARI_CONTROLS`` gets exactly the rows it lists (see
+    ``PyMMCoreMicroscope``). Like ``_add_pertzlab_widgets``, this must run
+    before ``MainWindow`` is created.
     """
     from napari_micromanager._gui_objects._toolbar import DOCK_WIDGETS
 
-    key = "Illumination Control"
+    old = "Illumination Control"
+    if old in DOCK_WIDGETS:
+        # Rename in place: the toolbar shows the buttons in dict order.
+        items = [(_SETUP_DOCK if k == old else k, v) for k, v in DOCK_WIDGETS.items()]
+        DOCK_WIDGETS.clear()
+        DOCK_WIDGETS.update(items)
     factory = _illumination_dock_factory(mic)
-    if factory is not None:
-        DOCK_WIDGETS[key] = (factory, DOCK_WIDGETS[key][1])
+    if factory is not None and _SETUP_DOCK in DOCK_WIDGETS:
+        DOCK_WIDGETS[_SETUP_DOCK] = (factory, DOCK_WIDGETS[_SETUP_DOCK][1])
 
 
-def _hide_mda_autofocus(wdg) -> None:
-    """Hide the hardware autofocus settings of an MDA widget and keep them off.
+_AF_AXES = ("p", "t", "g")
 
-    The axes ("Use Hardware Autofocus on") and the per-position AF check box
-    are unticked whenever something ticks them: loading a saved sequence,
-    or the widget itself. So the sequence never gets an autofocus plan.
+
+def _layout_holding(layout, widget):
+    """The layout, ``layout`` or one nested in it, that holds ``widget``."""
+    if layout.indexOf(widget) >= 0:
+        return layout
+    for i in range(layout.count()):
+        child = layout.itemAt(i).layout()
+        if child is not None and (found := _layout_holding(child, widget)):
+            return found
+    return None
+
+
+def _add_mda_expert_settings(wdg, af_axes, include_z) -> None:
+    """Put the autofocus settings of an MDA widget behind "Expert settings".
+
+    While the "Expert settings" check box is unticked (the default), the
+    "Use Hardware Autofocus on" axes, the per-position AF check box and
+    "Include Z" are hidden and held at the scope's defaults: ``af_axes``
+    ticked, no per-position AF offset, "Include Z" ticked if ``include_z``.
+    Whatever changes them (loading a saved sequence, the widget itself) is
+    set back. Ticking the box shows them for changing by hand; unticking it
+    restores the defaults.
     """
+    from qtpy.QtWidgets import QCheckBox
+
     axis = wdg.af_axis
-    per_pos = wdg.stage_positions.af_per_position
-
-    def axis_off(*_) -> None:
-        if axis.value():
-            axis.setValue(())
-
-    def per_pos_off(checked: bool = True) -> None:
-        if checked:
-            per_pos.setChecked(False)
-
-    axis.valueChanged.connect(axis_off)
-    per_pos.toggled.connect(per_pos_off)
-    axis_off()
-    per_pos_off(per_pos.isChecked())
-    axis.hide()
-    per_pos.hide()
-
-    # Leaving the HCS mode shows the per-position check box again.
     positions = wdg.stage_positions
+    per_pos = positions.af_per_position
+    inc_z = positions.include_z
+
+    expert = QCheckBox("Expert settings")
+    expert.setToolTip(
+        "Show the hardware autofocus settings and 'Include Z' (Positions tab).\n"
+        "Unticked, they are hidden and kept at the microscope's defaults."
+    )
+    wdg.expert_settings = expert
+
+    def hold_defaults(*_) -> None:
+        if expert.isChecked():
+            return
+        for ax in _AF_AXES:
+            box = getattr(axis, f"use_af_{ax}")
+            if box.isChecked() != (ax in af_axes):
+                box.setChecked(ax in af_axes)
+        if per_pos.isChecked():
+            per_pos.setChecked(False)
+        if inc_z.isChecked() != include_z:
+            inc_z.setChecked(include_z)
+
+    # In HCS mode the position table hides "Include Z" and the per-position
+    # box itself; leaving it shows them again.
+    table_editable = [True]
+
+    def show(*_) -> None:
+        on = expert.isChecked()
+        axis.setVisible(on)
+        per_pos.setVisible(on and table_editable[0])
+        inc_z.setVisible(on and table_editable[0])
+
     set_editable = positions._set_position_table_editable
 
-    def set_editable_hidden(state: bool) -> None:
+    def set_editable_expert(state: bool) -> None:
+        table_editable[0] = state
         set_editable(state)
-        per_pos.hide()
+        show()
 
-    positions._set_position_table_editable = set_editable_hidden
+    positions._set_position_table_editable = set_editable_expert
+
+    axis.valueChanged.connect(hold_defaults)
+    per_pos.toggled.connect(hold_defaults)
+    inc_z.toggled.connect(hold_defaults)
+    expert.toggled.connect(hold_defaults)
+    expert.toggled.connect(show)
+
+    row = _layout_holding(wdg.layout(), axis)
+    if row is not None:
+        row.insertWidget(row.indexOf(axis), expert)
+    else:
+        wdg.layout().addWidget(expert)
+    hold_defaults()
+    show()
 
 
 def _mda_dock_factory(mic):
     """Wrap the MDA dock factory with the scope's MDA widget settings.
 
-    Returns None when the scope changes nothing (``HIDE_AUTOFOCUS``
-    False, ``NAPARI_INCLUDE_Z_TEXT`` None).
+    ``mic.NAPARI_AF_AXES`` or ``mic.NAPARI_INCLUDE_Z`` not None adds the
+    "Expert settings" check box (see ``_add_mda_expert_settings``); a None
+    one of the two then means no autofocus axes / "Include Z" ticked.
+    Returns None when the scope changes nothing (both None and
+    ``NAPARI_INCLUDE_Z_TEXT`` None).
     """
     from napari_micromanager._gui_objects._toolbar import DOCK_WIDGETS
 
-    hide_af = getattr(mic, "HIDE_AUTOFOCUS", False)
+    af_axes = getattr(mic, "NAPARI_AF_AXES", None)
+    include_z = getattr(mic, "NAPARI_INCLUDE_Z", None)
     include_z_text = getattr(mic, "NAPARI_INCLUDE_Z_TEXT", None)
-    if not hide_af and include_z_text is None:
+    expert = af_axes is not None or include_z is not None
+    if not expert and include_z_text is None:
         return None
+    af_axes = tuple(af_axes or ())
+    if unknown := set(af_axes) - set(_AF_AXES):
+        raise ValueError(
+            f"NAPARI_AF_AXES: unknown axes {sorted(unknown)}; use {_AF_AXES}."
+        )
+    include_z = True if include_z is None else bool(include_z)
     # The plugin's own class, also when an earlier call (a re-run notebook
     # cell) already put a wrapper in DOCK_WIDGETS.
     base = _mda_base_class(DOCK_WIDGETS["MDA"][0])
@@ -701,8 +773,8 @@ def _mda_dock_factory(mic):
         try:
             if include_z_text is not None:
                 wdg.stage_positions.include_z.setText(include_z_text)
-            if hide_af:
-                _hide_mda_autofocus(wdg)
+            if expert:
+                _add_mda_expert_settings(wdg, af_axes, include_z)
         except AttributeError:
             logger.warning(
                 "MDA widget has no af_axis/stage_positions; settings not applied.",
@@ -764,6 +836,21 @@ def _set_faro_icon(viewer) -> None:
     viewer.window._qt_window.setWindowIcon(icon)
 
 
+def _remove_config_toolbar(win) -> None:
+    """Remove the "Configuration" toolbar (load a Micro-Manager config).
+
+    The scope class loads its config; loading another one from the window
+    would leave faro's microscope out of step with the core.
+    """
+    from napari_micromanager._gui_objects._toolbar import ConfigToolBar
+
+    for bar in win.findChildren(ConfigToolBar):
+        win.removeToolBar(bar)
+        if bar in getattr(win, "_rebuildable_toolbars", []):
+            win._rebuildable_toolbars.remove(bar)
+        bar.deleteLater()
+
+
 def open_napari(mic, viewer=None):
     """Open napari-micromanager on the core of ``mic``, set up as in ``faro-napari``.
 
@@ -776,14 +863,16 @@ def open_napari(mic, viewer=None):
 
     Compared with ``MainWindow(viewer, mmcore=mic.mmc)``, this also:
 
-    - fills the "Illumination Control" dock from ``mic.NAPARI_CONTROLS``;
-    - applies ``mic.HIDE_AUTOFOCUS`` and ``mic.NAPARI_INCLUDE_Z_TEXT``
-      to the MDA dock;
+    - renames the "Illumination Control" dock to "Setup Control" and fills
+      it from ``mic.NAPARI_CONTROLS``;
+    - applies ``mic.NAPARI_AF_AXES``, ``mic.NAPARI_INCLUDE_Z`` and
+      ``mic.NAPARI_INCLUDE_Z_TEXT`` to the MDA dock;
     - adds the toolbar buttons of ``mic.NAPARI_WIDGETS`` (pertzlab build of
       pymmcore-widgets);
     - runs the widgets' core-event slots on the GUI thread (psygnal backend);
     - lets ``getImage()`` be read more than once per ``snapImage()``;
-    - makes the close button of the plugin's docks hide them.
+    - makes the close button of the plugin's docks hide them;
+    - removes the "Configuration" toolbar (the scope loads its config).
 
     ``viewer`` is the napari viewer to dock into; a new one when None. Call
     it on the main thread. In Jupyter, napari enables the Qt event loop
@@ -820,6 +909,7 @@ def open_napari(mic, viewer=None):
     if viewer is None:
         viewer = napari.Viewer()
     win = MainWindow(viewer, mmcore=mic.mmc)
+    _remove_config_toolbar(win)
     _hide_docks_on_close(win)
     if routed:
         _deliver_mda_handler_on_main_thread(win)
