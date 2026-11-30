@@ -1,4 +1,4 @@
-"""Controls of the "Illumination Control" dock of ``faro-napari``.
+"""Controls of the "Setup Control" dock of ``faro-napari``.
 
 The resolution of ``NAPARI_CONTROLS`` entries runs on a stub core. The widget
 test builds the dock offscreen on the Micro-Manager demo config in a
@@ -273,7 +273,7 @@ _CLOSE_SCRIPT = textwrap.dedent(
     win = Window()
     win.qt_viewer = QtViewer()
     _hide_docks_on_close(win)
-    dock = win._add_dock_widget(QWidget(), "Illumination Control")
+    dock = win._add_dock_widget(QWidget(), "Setup Control")
     dock.show()
     dock.title.close_button.click()
     app.processEvents()

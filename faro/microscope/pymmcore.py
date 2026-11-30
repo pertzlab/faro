@@ -91,7 +91,7 @@ class PyMMCoreMicroscope(AbstractMicroscope):
     # folder is used; this one comes last.
     MICROMANAGER_PATH = "C:\\Program Files\\Micro-Manager-2.0"
     POWER_PROPERTIES: dict[str, tuple[str, str]] = {}
-    # What the "Illumination Control" dock of ``faro-napari`` shows, top to
+    # What the "Setup Control" dock of ``faro-napari`` shows, top to
     # bottom. An entry is one of:
     #   "Camera"                          -- a section heading
     #   (device, property)                -- one property; the row reads

@@ -553,7 +553,7 @@ def _property_toggle(mmcore, device, prop, on_value, off_value, label):
 
 
 def _illumination_dock_factory(mic):
-    """Return the "Illumination Control" widget class for ``mic``, or None.
+    """Return the "Setup Control" widget class for ``mic``, or None.
 
     The widget shows ``mic.NAPARI_CONTROLS`` top to bottom. None when the
     scope does not set it. The class is called as
@@ -628,20 +628,32 @@ def _illumination_dock_factory(mic):
     return ControlsWidget
 
 
-def _replace_illumination_widget(mic) -> None:
-    """Fill the "Illumination Control" dock from ``mic.NAPARI_CONTROLS``.
+# napari-micromanager's "Illumination Control" dock, renamed in faro-napari:
+# with NAPARI_CONTROLS it holds more than the light sources.
+_SETUP_DOCK = "Setup Control"
 
-    napari-micromanager's widget shows every Intensity/Power/Level property
-    of the config. A scope with ``NAPARI_CONTROLS`` gets exactly the rows it
-    lists (see ``PyMMCoreMicroscope``). Like ``_add_pertzlab_widgets``, this
-    must run before ``MainWindow`` is created.
+
+def _replace_illumination_widget(mic) -> None:
+    """Rename the "Illumination Control" dock, fill it from ``mic.NAPARI_CONTROLS``.
+
+    The dock key is the toolbar button's hint and the dock's title, so both
+    read ``_SETUP_DOCK``. napari-micromanager's widget shows every
+    Intensity/Power/Level property of the config. A scope with
+    ``NAPARI_CONTROLS`` gets exactly the rows it lists (see
+    ``PyMMCoreMicroscope``). Like ``_add_pertzlab_widgets``, this must run
+    before ``MainWindow`` is created.
     """
     from napari_micromanager._gui_objects._toolbar import DOCK_WIDGETS
 
-    key = "Illumination Control"
+    old = "Illumination Control"
+    if old in DOCK_WIDGETS:
+        # Rename in place: the toolbar shows the buttons in dict order.
+        items = [(_SETUP_DOCK if k == old else k, v) for k, v in DOCK_WIDGETS.items()]
+        DOCK_WIDGETS.clear()
+        DOCK_WIDGETS.update(items)
     factory = _illumination_dock_factory(mic)
-    if factory is not None:
-        DOCK_WIDGETS[key] = (factory, DOCK_WIDGETS[key][1])
+    if factory is not None and _SETUP_DOCK in DOCK_WIDGETS:
+        DOCK_WIDGETS[_SETUP_DOCK] = (factory, DOCK_WIDGETS[_SETUP_DOCK][1])
 
 
 def _hide_mda_autofocus(wdg) -> None:
@@ -776,7 +788,8 @@ def open_napari(mic, viewer=None):
 
     Compared with ``MainWindow(viewer, mmcore=mic.mmc)``, this also:
 
-    - fills the "Illumination Control" dock from ``mic.NAPARI_CONTROLS``;
+    - renames the "Illumination Control" dock to "Setup Control" and fills
+      it from ``mic.NAPARI_CONTROLS``;
     - applies ``mic.HIDE_AUTOFOCUS`` and ``mic.NAPARI_INCLUDE_Z_TEXT``
       to the MDA dock;
     - adds the toolbar buttons of ``mic.NAPARI_WIDGETS`` (pertzlab build of
