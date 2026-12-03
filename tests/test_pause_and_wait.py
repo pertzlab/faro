@@ -34,7 +34,6 @@ from faro.tracking.trackpy import TrackerTrackpy
 from tests.fake_microscope import FakeMicroscope
 from tests.fixtures import CircleScene, make_events, make_pipeline
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -120,20 +119,19 @@ class TestWaitEventSemantics:
         assert sum(isinstance(e, WaitEvent) for e in with_wait) == 1
 
     def test_wait_shifts_subsequent_min_start_time(self):
+        """A wait is an explicit gap: the next phase starts ``duration`` after
+        the end of the previous one, with no inferred interval added on top."""
         duration = 10.0
-        no_wait = combine(make_events(3), make_events(3), axis="t")
         with_wait = combine(make_events(3), wait(duration), make_events(3), axis="t")
 
-        # The second phase begins at the first event with t == 3.
-        def first_second_phase_time(events):
-            return next(
-                e.min_start_time
-                for e in events
-                if not isinstance(e, WaitEvent) and e.index.get("t") == 3
-            )
-
-        shift = first_second_phase_time(with_wait) - first_second_phase_time(no_wait)
-        assert shift >= duration
+        frames = [e for e in with_wait if not isinstance(e, WaitEvent)]
+        end_of_first_phase = max(
+            e.min_start_time or 0 for e in frames if e.index["t"] < 3
+        )
+        start_of_second_phase = min(
+            e.min_start_time or 0 for e in frames if e.index["t"] >= 3
+        )
+        assert start_of_second_phase == end_of_first_phase + duration
 
 
 # ---------------------------------------------------------------------------

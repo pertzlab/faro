@@ -743,7 +743,13 @@ def events_to_dataframe(events: list) -> pd.DataFrame:
 
         # Fallback for plain MDAEvent: build from .channel + .exposure
         if not channels and getattr(e, "channel", None):
-            channels = (Channel(config=e.channel.config, exposure=e.exposure or 0),)
+            channels = (
+                Channel(
+                    config=e.channel.config,
+                    group=e.channel.group,
+                    exposure=e.exposure or 0,
+                ),
+            )
 
         row = {
             "fov": e.index.get("p", 0),
