@@ -1,10 +1,68 @@
 import atexit
 import contextlib
+import os
 import threading
 import weakref
+from dataclasses import dataclass
 
 from faro.core.qt import drain_posted_qt_events
 from faro.microscope.base import AbstractMicroscope
+
+
+@dataclass(frozen=True)
+class ConfigGroupControl:
+    """A config group shown as a preset dropdown in ``faro-napari``.
+
+    For ``PyMMCoreMicroscope.NAPARI_CONTROLS``, e.g.
+    ``ConfigGroupControl("Binning")``. ``label`` defaults to the group name.
+    """
+
+    group: str
+    label: str | None = None
+
+
+@dataclass(frozen=True)
+class ContinuousFocusControl:
+    """A continuous (hardware) autofocus on/off toggle in ``faro-napari``.
+
+    For ``PyMMCoreMicroscope.NAPARI_CONTROLS``. It drives the core's autofocus
+    device (Nikon PFS, Olympus ZDC, ...) with ``enableContinuousFocus`` and
+    shows whether the focus is locked.
+    """
+
+    label: str = "Continuous focus"
+
+
+@dataclass(frozen=True)
+class DeviceControl:
+    """Every property of one device in ``faro-napari``.
+
+    For ``PyMMCoreMicroscope.NAPARI_CONTROLS``, e.g. ``DeviceControl("Camera")``.
+    Read-only properties are left out unless ``include_read_only`` is True.
+    """
+
+    device: str
+    include_read_only: bool = False
+
+
+@dataclass(frozen=True)
+class PropertyToggle:
+    """A check box in ``faro-napari`` that switches one property on and off.
+
+    For ``PyMMCoreMicroscope.NAPARI_CONTROLS``, e.g.
+    ``PropertyToggle("TransmittedIllumination 2", "Brightness", 120, "Lamp on")``.
+    Unticking it remembers the property's value (changed with a slider, for
+    example) and sets ``off_value``. Ticking it sets the remembered value, or
+    ``on_value`` if there is none yet. It is ticked while the property is not
+    at ``off_value``, so it follows changes made elsewhere. The property name
+    must match exactly (no prefix match, since the check box writes).
+    """
+
+    device: str
+    property: str
+    on_value: str | int | float
+    label: str
+    off_value: str | int | float = 0
 
 
 class PyMMCoreMicroscope(AbstractMicroscope):
@@ -29,14 +87,62 @@ class PyMMCoreMicroscope(AbstractMicroscope):
     than re-register their own hooks.
     """
 
+    # This scope's Micro-Manager folder. ``micromanager_dir()`` decides which
+    # folder is used; this one comes last.
     MICROMANAGER_PATH = "C:\\Program Files\\Micro-Manager-2.0"
     POWER_PROPERTIES: dict[str, tuple[str, str]] = {}
-    # (device, property) or (device, property, label) entries shown by the
-    # "Illumination Control" widget of ``faro-napari``. A property matches by
-    # exact name, else by name prefix (for names built at runtime). The label
-    # replaces the "device::property" text. None keeps napari-micromanager's
-    # widget, which shows every Intensity/Power/Level property.
-    LIGHT_PROPERTIES: list[tuple[str, ...]] | None = None
+    # What the "Setup Control" dock of ``faro-napari`` shows, top to
+    # bottom. An entry is one of:
+    #   "Camera"                          -- a section heading
+    #   (device, property)                -- one property; the row reads
+    #   (device, property, label)            "device::property" or the label
+    #   ConfigGroupControl("Binning")     -- a preset dropdown for a config group
+    #   ContinuousFocusControl("PFS")     -- autofocus on/off with locked state
+    #   DeviceControl("Camera")           -- every property of one device
+    #   PropertyToggle(device, property, on_value, label)
+    #                                     -- a check box: unticked sets
+    #                                        off_value (0), ticked the value
+    #                                        at the last untick, else on_value
+    # A property name matches exactly, else as the prefix of a property (for
+    # names an adapter builds at runtime). Missing devices, properties, groups
+    # or autofocus are skipped with a warning. A ``_pfs_lock`` attribute on the
+    # scope, if set, is held for every autofocus access of the toggle. None
+    # keeps napari-micromanager's widget, which shows every
+    # Intensity/Power/Level property of the config.
+    NAPARI_CONTROLS: list | None = None
+    # Which toolbar buttons of the pertzlab pymmcore-widgets build
+    # (``faro.napari_launcher.PERTZLAB_WIDGETS``) ``faro-napari`` adds for this
+    # scope, by label, e.g. ``["Stage Map"]``. None adds all of them, ``[]``
+    # none. Without the pertzlab build there are no such buttons either way.
+    NAPARI_WIDGETS: list[str] | None = None
+    # Defaults of the faro-napari MDA widget. Either one not None puts the
+    # hardware autofocus settings ("Use Hardware Autofocus on" axes, the
+    # per-position AF offset) and "Include Z" behind an "Expert settings"
+    # check box. Unticked, they are hidden and held at these defaults; the
+    # per-position AF offset stays off. NAPARI_AF_AXES are the axes ticked
+    # for autofocus, from "p", "t", "g" (None counts as none):
+    # ("p",) for a PFS that autofocuses at each position, () for continuous
+    # focus kept on for the whole run (e.g. the Olympus ZDC).
+    # NAPARI_INCLUDE_Z ticks "Include Z" (None counts as True).
+    NAPARI_AF_AXES: tuple[str, ...] | None = None
+    NAPARI_INCLUDE_Z: bool | None = None
+    # Text of the "Include Z" check box of the MDA position list, e.g.
+    # "Include Z (uncheck if AF is on)". None keeps the default text.
+    NAPARI_INCLUDE_Z_TEXT: str | None = None
+
+    def micromanager_dir(self, path: str | None = None) -> str:
+        """The Micro-Manager folder to use, in this order:
+
+        1. ``path``, given by hand (``--kwarg micromanager_path=...``);
+        2. the ``MICROMANAGER_PATH`` environment variable. The launchers of the
+           offline bundle set it to a Micro-Manager folder next to the bundle
+           if it is not set already;
+        3. the class's ``MICROMANAGER_PATH``.
+
+        Create the core with this folder (``CMMCorePlus(folder)``): without a
+        folder, pymmcore-plus prefers the environment variable over ``path``.
+        """
+        return path or os.environ.get("MICROMANAGER_PATH") or self.MICROMANAGER_PATH
 
     def __init__(self):
         super().__init__()
